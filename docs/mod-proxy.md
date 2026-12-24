@@ -144,7 +144,9 @@ the proxy does not select variants or verify that the requesting device is compa
 - A release has 1–32 matching assets: `tinkerglass-mod.zip` or `tinkerglass-mod-*.zip`. Other assets are ignored.
   Filenames identify candidates only; the manifest supplies the mod ID, and the archive SHA-256 distinguishes variants.
   Duplicate mod ID and digest pairs are rejected. Mod versions must all match the tag, optionally without `v`.
-- All matching archives are validated like an install before the release appears in the catalog.
+- The proxy validates every matching archive before listing the release. It checks the build SDK
+  version and the manifest's SDK range for valid syntax. Each client checks compatibility with
+  its own SDK when it reads the archive.
   One invalid archive rejects the whole release. Processing is sequential; an interrupted or failed admission can leave
   unreferenced content-addressed blobs, which are not catalog entries.
 - Size: rejected if the GitHub-reported size exceeds `maxArchiveBytes`, enforced while streaming, and checked against the

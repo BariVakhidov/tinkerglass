@@ -342,7 +342,7 @@ export function createProxy(options: ProxyOptions = {}): Proxy {
             const digest = sha256(bytes);
             if (asset.sha256 !== undefined && digest !== asset.sha256) throw new ProxyError(502, "archive digest differs from the forge's");
             let release;
-            try { release = await readModRelease(bytes, fr.tag); }
+            try { release = await readModRelease(bytes, fr.tag, "proxy"); }
             catch (error) { throw new ProxyError(422, `not a valid mod release: ${error instanceof Error ? error.message : error}`); }
             const manifest = release.meta.manifest;
             if (rows.some((row) => row.mod_id === manifest.id && row.sha256 === digest))

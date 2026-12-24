@@ -14,6 +14,7 @@ import { Ajv2020 } from "ajv/dist/2020.js";
 import proxyLimits from "../../../contract/mod-proxy.json" with { type: "json" };
 import proxyOpenApi from "../../../contract/mod-proxy.openapi.json" with { type: "json" };
 import { sha256Hex } from "../../core/src/bundle.ts";
+import { device } from "../../core/src/contract.ts";
 import { validateManifest } from "../../core/src/mod/manifest.ts";
 import { announceProxiedMod, listKnownMods } from "../../core/src/mod/proxy.ts";
 import { modSource } from "../../core/src/mod/source.ts";
@@ -686,6 +687,49 @@ test("rejects incomplete, duplicate, and excessive multi-archive releases withou
     const afterLimit = await (await h.call("/repos")).json() as { repos: { url: string }[] };
     assert.deepEqual(afterLimit.repos.map(({ url }) => url), ["https://github.com/other/repo"]);
   } finally { await h.done(); }
+});
+
+test("the proxy serves releases built with SDKs this host cannot load", async () => {
+  const { meta, files } = await readModRelease(await archive("1.0.0"), "v1.0.0", "proxy");
+  assert.equal(meta.manifest.schema, 3);
+  const [major, minor] = device.sdk.split(".").map(Number);
+  const path = `${REPO}/-/releases/v1.0.0`;
+  for (const sdk of [`${major}.${minor + 1}.0`, `${major + 1}.0.0`, `${major - 1}.9.0`]) {
+    const manifest = { ...meta.manifest, sdk: `^${sdk}` };
+    const zip = writeModRelease({ ...meta, sdk, manifest }, files);
+    const h = await harness({ "owner/any-name": [{ tag: "v1.0.0", id: 1, assetId: 11, zip }] });
+    try {
+      const response = await h.call(path, { method: "POST" });
+      assert.equal(response.status, 200, sdk);
+      const digest = await sha256Hex(zip);
+      assert.partialDeepStrictEqual(await response.json(), { releases: [{ mods: { alpha: [{ sha256: digest, manifest }] } }] });
+      const download = await h.call(`${path}/mods/alpha/variants/${digest}/archive`);
+      const cached = new Uint8Array(await download.arrayBuffer());
+      assert.deepEqual(cached, zip);
+      await assert.rejects(readModRelease(cached, "v1.0.0"), /SDK .* is not compatible/);
+    } finally { await h.done(); }
+  }
+});
+
+test("the proxy still checks SDK syntax, manifest ranges and file hashes", async () => {
+  const { meta, files } = await readModRelease(await archive("1.0.0"), "v1.0.0", "proxy");
+  assert.equal(meta.manifest.schema, 3);
+  const other = { ...meta, sdk: "0.9.0" };
+  const corrupt = new Map([[meta.files[0].path, new Uint8Array(meta.files[0].size)]]);
+  for (const [zip, problem] of [
+    [writeModRelease({ ...meta, sdk: "1.2" }, files), /\/sdk/],
+    [writeModRelease({ ...meta, sdk: "9007199254740992.0.0" }, files), /SDK/],
+    [writeModRelease({ ...other, manifest: { ...meta.manifest, sdk: "not a range" } }, files), /SemVer range/],
+    [writeModRelease(other, corrupt), /hash mismatch/],
+  ] as const) {
+    const h = await harness({ "owner/any-name": [{ tag: "v1.0.0", id: 1, assetId: 11, zip }] });
+    try {
+      const response = await h.call(`${REPO}/-/releases/v1.0.0`, { method: "POST" });
+      assert.equal(response.status, 422);
+      assert.match((await response.json() as { error: string }).error, problem);
+      assert.deepEqual(await (await h.call("/repos")).json(), { repos: [] });
+    } finally { await h.done(); }
+  }
 });
 
 test("admits exactly 32 archives and rejects latest", async () => {
