@@ -372,6 +372,7 @@ export function createProxy(options: ProxyOptions = {}): Proxy {
               });
             }
             rows.push({
+              build_sdk: release.meta.sdk,
               mod: ref.key, tag: fr.tag, mod_id: manifest.id, release_id: fr.releaseId, asset_id: asset.assetId,
               sha256: digest, size: bytes.length, manifest: JSON.stringify(manifest), downloads: 0, yanked: null,
             });
@@ -439,6 +440,7 @@ export function createProxy(options: ProxyOptions = {}): Proxy {
       }
       (release.mods[r.mod_id] ??= []).push({
         assetId: r.asset_id, sha256: r.sha256, size: r.size, manifest: JSON.parse(r.manifest) as unknown,
+        ...(r.build_sdk != null ? { buildSdk: r.build_sdk } : {}),
         ...(r.yanked !== null ? { yanked: r.yanked } : {}),
       });
     }
@@ -807,6 +809,7 @@ export function createProxy(options: ProxyOptions = {}): Proxy {
         if (segments.length !== 3 || segments[1] !== "log") break;
         return logIndexRoute(request, segments[2]);
       case "repos":
+        await buildSdksReady;
         if (segments.length === 1) {
           allow(request, ["GET"]);
           const repos = store.mods().filter((m) => m.host === GITHUB_HOST);
@@ -867,6 +870,22 @@ export function createProxy(options: ProxyOptions = {}): Proxy {
     }));
   }
 
+  // Older caches only kept the manifest's SDK range. Recover the actual build from local,
+  // digest-checked archives one at a time, outside the database migration's write lock.
+  const buildSdksReady = pool(store.missingBuildSdks(), async ({ sha256: digest, size }) => {
+    if (!Number.isSafeInteger(size) || size <= 0 || size > config.maxArchiveBytes) return;
+    try {
+      const file = await store.openBlob(digest);
+      if (!file) return;
+      try {
+        const bytes = new Uint8Array(size);
+        if ((await file.read(bytes, 0, size, 0)).bytesRead !== size) return;
+        const release = await readModRelease(bytes, undefined, "proxy");
+        store.recordBuildSdk(digest, release.meta.sdk);
+      } finally { await file.close(); }
+    } catch (error) { log(`cannot read build SDK for ${digest}: ${error instanceof Error ? error.message : error}`); }
+  }, 1);
+
   async function refreshOnce(): Promise<void> {
     await pool(store.mods().filter((m) => m.host === GITHUB_HOST), async (m) => {
       try {
@@ -899,6 +918,7 @@ export function createProxy(options: ProxyOptions = {}): Proxy {
       clearTimeout(timer);
       master.abort();
       closing = (async () => {
+        await buildSdksReady;
         await refreshing;
         // handlers still use the store after their upstream work was cancelled
         await Promise.allSettled([...active, ...flights.values()]);

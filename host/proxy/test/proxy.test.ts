@@ -702,13 +702,36 @@ test("the proxy serves releases built with SDKs this host cannot load", async ()
       const response = await h.call(path, { method: "POST" });
       assert.equal(response.status, 200, sdk);
       const digest = await sha256Hex(zip);
-      assert.partialDeepStrictEqual(await response.json(), { releases: [{ mods: { alpha: [{ sha256: digest, manifest }] } }] });
+      assert.partialDeepStrictEqual(await response.json(), { releases: [{ mods: { alpha: [{ sha256: digest, buildSdk: sdk, manifest }] } }] });
       const download = await h.call(`${path}/mods/alpha/variants/${digest}/archive`);
       const cached = new Uint8Array(await download.arrayBuffer());
       assert.deepEqual(cached, zip);
       await assert.rejects(readModRelease(cached, "v1.0.0"), /SDK .* is not compatible/);
     } finally { await h.done(); }
   }
+});
+
+test("the proxy keeps the build SDK of each variant across restarts", async () => {
+  const first = await archive("1.0.0");
+  const { meta, files } = await readModRelease(first, "v1.0.0", "proxy");
+  const second = writeModRelease({ ...meta, sdk: "1.10.0" }, files);
+  const h = await harness({ "owner/any-name": [{ tag: "v1.0.0", id: 1, assetId: 11, zip: first, variants: [
+    { name: "tinkerglass-mod-one.zip", assetId: 11, zip: first },
+    { name: "tinkerglass-mod-two.zip", assetId: 12, zip: second },
+  ] }] });
+  const path = `${REPO}/-/releases/v1.0.0`;
+  try {
+    assert.equal((await h.call(path, { method: "POST" })).status, 200);
+    await h.proxy.close();
+    h.gh.state.down = true;
+    const reopened = h.open();
+    try {
+      const response = await reopened.handle(new Request(`${BASE}${path}/mods/alpha/variants`));
+      const { variants } = await response.json() as { variants: { sha256: string; buildSdk: string }[] };
+      assert.deepEqual(new Map(variants.map((v) => [v.sha256, v.buildSdk])),
+        new Map([[await sha256Hex(first), "1.0.0"], [await sha256Hex(second), "1.10.0"]]));
+    } finally { await reopened.close(); }
+  } finally { await h.done(); }
 });
 
 test("the proxy still checks SDK syntax, manifest ranges and file hashes", async () => {
@@ -971,8 +994,13 @@ test("JWT-protected deletes cascade and retain digest data while shared", async 
     assert.equal((await del(REPO)).status, 204);
     assert.equal((await h.call(REPO)).status, 404);
     assert.ok(existsSync(blob(digest1)), "other repository still owns the digest");
+    assert.partialDeepStrictEqual(await (await h.call(otherRepo)).json(),
+      { releases: [{ mods: { alpha: [{ sha256: digest1, buildSdk: "1.0.0" }] } }] });
 
     assert.equal((await del(otherRepo)).status, 204);
+    const db = new DatabaseSync(join(h.dir, "db.sqlite"), { readOnly: true });
+    try { assert.deepEqual(db.prepare("SELECT * FROM release_sdks").all(), []); }
+    finally { db.close(); }
     assert.ok(!existsSync(blob(digest1)));
     assert.ok(!existsSync(bundleFile));
     assert.equal((await del(otherRepo)).status, 404);
@@ -1123,6 +1151,7 @@ test("migrates legacy cache metadata and rolls back invalid manifests", async ()
       assert.equal(Object.hasOwn(listing.releases[0].mods.alpha[0], "downloads"), false);
       assert.equal(Object.hasOwn(listing.releases[0].mods.alpha[0], "yanked"), false);
       assert.equal(listing.releases[0].mods.alpha[0].sha256, digest);
+      assert.partialDeepStrictEqual(listing.releases[0].mods.alpha[0], { buildSdk: "1.0.0" });
       const set = await (await proxy.handle(new Request(`${BASE}${attestations(digest)}`))).json() as {
         github: { checkedAt: string; error: string };
       };

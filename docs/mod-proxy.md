@@ -111,6 +111,7 @@ the image content type, size, SHA-256 ETag and the same cache policy; matching `
 - **Repo:** repository `url`, `releases[]` (newest first).
 - **Release:** `tag`, `releaseId`, `mods` (an object mapping manifest mod IDs to arrays of variants).
 - **Variant:** `assetId`, `sha256`, `size`, `manifest` (the archive's `mod.json`), `yanked?`.
+  When available, `buildSdk` gives the exact SDK version recorded in `release.json`.
   Variants are sorted by digest. Downloads and attestations are available from their separate routes.
 - **Images:** stored per variant and release, addressed by that variant's zero-based `manifest.images` index.
 - **Attestation set:** `{ sha256, bundles: [...], githubIds: [...], github: { checkedAt, error? } | null }`; `github` is null until a GitHub
@@ -129,15 +130,20 @@ For example, one entry in `releases` can contain:
         "assetId": 456,
         "sha256": "<64 lowercase hex characters>",
         "size": 1024,
-        "manifest": { "id": "background", "version": "1.0.0", "platforms": { "zv902": "1.0.1600" } }
+        "buildSdk": "1.9.0",
+        "manifest": { "id": "background", "version": "1.0.0", "sdk": "^1.0.0", "platforms": { "zv902": "1.0.1600" } }
       }
     ]
   }
 }
 ```
 
-The actual manifest is complete. A client chooses a compatible entry and requests its exact mod ID and digest;
-the proxy does not select variants or verify that the requesting device is compatible.
+The actual manifest is complete. A client checks both the declared `manifest.sdk` range and the
+[build SDK](mods.md#version-compatibility) before choosing a variant by mod ID and digest. The
+downloaded archive is always checked again. Older proxies may omit `buildSdk`.
+
+On startup the proxy recovers missing build SDKs from verified local archives, once per digest.
+If an archive is missing or unreadable, its listing still works without `buildSdk`.
 
 ## Releases
 
