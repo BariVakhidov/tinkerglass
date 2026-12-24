@@ -143,6 +143,8 @@ The actual manifest is complete. A client checks both the declared `manifest.sdk
 downloaded archive is always checked again. Older proxies may omit `buildSdk`.
 
 On startup the proxy recovers missing build SDKs from verified local archives, once per digest.
+Listings and release announcements wait for recovery so they can include `buildSdk`.
+Cached downloads, images, counts, attestations and yanks remain available during recovery.
 If an archive is missing or unreadable, its listing still works without `buildSdk`.
 
 ## Releases

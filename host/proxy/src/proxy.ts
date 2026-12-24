@@ -557,6 +557,7 @@ export function createProxy(options: ProxyOptions = {}): Proxy {
       if (tail.length === 1 && tail[0] === "latest") {
         allow(request, ["POST"]);
         const ref = makeRef(host, rest.slice(0, dash));
+        await buildSdksReady;
         beforeUpstream();
         const upstream = await ref.forge.release(ref.path);
         try { checkTag(upstream.tag); } catch { throw new ProxyError(422, "release tag is not a stable SemVer version"); }
@@ -575,6 +576,7 @@ export function createProxy(options: ProxyOptions = {}): Proxy {
         allow(request, ["POST"]);
         const tag = checkTag(tail[1]);
         const ref = makeRef(host, rest.slice(0, dash));
+        await buildSdksReady;
         beforeUpstream();
         await resolve(ref, tag, true, beforeUpstream);
         return jsonResponse(200, view(ref.key));
@@ -639,6 +641,7 @@ export function createProxy(options: ProxyOptions = {}): Proxy {
       if (tail.length > 1) checkTag(tail[1]);
       if (tail.length === 5 && !MOD_ID.test(tail[3])) throw new ProxyError(400, "invalid mod id");
       const ref = makeRef(host, rest.slice(0, dash));
+      if (tail[4] !== "downloads") await buildSdksReady;
       const mod = view(ref.key);
       if (!mod) throw new ProxyError(404, "mod not found");
       if (tail.length === 1) return metadataResponse({ releases: mod.releases });
@@ -660,6 +663,7 @@ export function createProxy(options: ProxyOptions = {}): Proxy {
       return deletedResponse();
     }
     allow(request, ["GET"]);
+    await buildSdksReady;
     const v = view(ref.key);
     if (!v) throw new ProxyError(404, "mod not found");
     return metadataResponse(v);
@@ -809,9 +813,9 @@ export function createProxy(options: ProxyOptions = {}): Proxy {
         if (segments.length !== 3 || segments[1] !== "log") break;
         return logIndexRoute(request, segments[2]);
       case "repos":
-        await buildSdksReady;
         if (segments.length === 1) {
           allow(request, ["GET"]);
+          await buildSdksReady;
           const repos = store.mods().filter((m) => m.host === GITHUB_HOST);
           repos.sort((a, b) => a.url < b.url ? -1 : a.url > b.url ? 1 : 0);
           return metadataResponse({ repos: repos.map((repo) => view(repo.key)!) });

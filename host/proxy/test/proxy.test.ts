@@ -734,6 +734,67 @@ test("the proxy keeps the build SDK of each variant across restarts", async () =
   } finally { await h.done(); }
 });
 
+test("only responses listing variants wait for build SDK recovery on restart", async (t) => {
+  const image = new Uint8Array([0x89, 0x50, 0x4e, 0x47]);
+  const zip = await archive("1.0.0", "alpha", undefined, [{ path: "screenshots/front.png", bytes: image }]);
+  const digest = await sha256Hex(zip);
+  const h = await harness({ "owner/any-name": [{ tag: "v1.0.0", id: 1, assetId: 11, zip }] },
+    { config: { adminPublicKey: ADMIN_PUBLIC_KEY } });
+  const release = `${REPO}/-/releases/v1.0.0`;
+  const mod = `${release}/mods/alpha`;
+  const variant = `${mod}/variants/${digest}`;
+  try {
+    const announced = await h.call(release, { method: "POST" });
+    assert.equal(announced.status, 200);
+    const repo = await announced.json() as { releases: { mods: { alpha: { buildSdk: string }[] } }[] };
+    const { mods } = repo.releases[0];
+    assert.equal(mods.alpha[0].buildSdk, "1.0.0");
+    await h.proxy.close();
+    const db = new DatabaseSync(join(h.dir, "db.sqlite"));
+    try { db.exec("DELETE FROM release_sdks"); } finally { db.close(); }
+
+    // Hold only the recovery read. Requests for the same cached file can still open it.
+    const started = Promise.withResolvers<void>(), resume = Promise.withResolvers<void>();
+    const openBlob = Store.prototype.openBlob;
+    t.mock.method(Store.prototype, "openBlob", async function (this: Store, key: string) {
+      started.resolve();
+      await resume.promise;
+      return openBlob.call(this, key);
+    }, { times: 1 });
+    const reopened = h.open();
+    const call = (path: string, init?: RequestInit) => reopened.handle(new Request(BASE + path, init));
+    const duringRecovery = (path: string, init?: RequestInit) => within(call(path, init), `${init?.method ?? "GET"} ${path}`);
+    try {
+      await within(started.promise, "SDK recovery started");
+      const variants = call(`${mod}/variants`);
+      const head = call(`${mod}/variants`, { method: "HEAD" });
+      const listings = [
+        [call("/repos"), { repos: [repo] }], [call(REPO), repo],
+        [call(`${REPO}/-/releases`), { releases: repo.releases }], [call(`${release}/mods`), { mods }],
+        [variants, { variants: mods.alpha }],
+        [call(release, { method: "POST" }), repo],
+        [call(`${REPO}/-/latest`, { method: "POST" }), { tag: "v1.0.0", repo }],
+      ] as const;
+      for (const [path, bytes] of [[`${variant}/archive`, zip], [`${variant}/images/0`, image]] as const) {
+        const response = await duringRecovery(path);
+        assert.equal(response.status, 200, path);
+        assert.deepEqual(new Uint8Array(await within(response.arrayBuffer(), path)), bytes);
+      }
+      for (const path of [attestations(digest), `${REPO}/-/stars`, `${REPO}/-/mods/alpha/downloads`, `${mod}/downloads`])
+        assert.equal((await duringRecovery(path)).status, 200, path);
+      assert.equal((await duringRecovery(`${variant}/archive`, { method: "HEAD" })).status, 200);
+      const headers = { authorization: `Bearer ${YANK_TOKEN}` };
+      assert.equal((await duringRecovery(yankRoute(digest), { method: "POST", headers })).status, 200);
+      assert.equal((await duringRecovery(`${variant}/archive`)).status, 410);
+      assert.equal((await duringRecovery(yankRoute(digest), { method: "DELETE", headers })).status, 204);
+      resume.resolve();
+      for (const [response, expected] of listings) assert.deepEqual(await (await response).json(), expected);
+      assert.equal((await head).status, 200);
+      assert.deepEqual([...(await head).headers], [...(await variants).headers]);
+    } finally { resume.resolve(); await reopened.close(); }
+  } finally { await h.done(); }
+});
+
 test("the proxy still checks SDK syntax, manifest ranges and file hashes", async () => {
   const { meta, files } = await readModRelease(await archive("1.0.0"), "v1.0.0", "proxy");
   assert.equal(meta.manifest.schema, 3);
