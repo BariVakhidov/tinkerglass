@@ -283,9 +283,17 @@
     if (source && !removed.includes(id) && !localActive(id) && `${source}\0${id}` in installedVariants) return source;
     return repositories[id] || source;
   }
+  // Only a deliberate choice on the card can add a preview, even when there's no stable release.
+  const canAutoSelect = (mod: KnownMod) => mod.yanked === undefined && !isPreview(mod);
   const available = $derived.by<ListedMod[]>(() => {
     if (!loaded) return [];
     const remote = mergeRepositories(releases, shownRepository);
+    // An unchecked preview cannot stand in for the installed mod's removal checkbox.
+    function hasReplacement(id: string) {
+      const release = remote.find((item) => item.id === id);
+      if (!release) return localMods.some((item) => item.id === id);
+      return canAutoSelect(release) || selected.includes(modSelectionKey(release)) || selectedLocal.includes(id);
+    }
     return [
       // a local checkout of a listed mod is one more version in that mod's dropdown
       ...localMods
@@ -295,8 +303,7 @@
         ? installed
             .filter((mod) =>
               needsReplacement(mod)
-                ? !remote.some((item) => item.id === mod.id) &&
-                  !localMods.some((item) => item.id === mod.id)
+                ? !hasReplacement(mod.id)
                 : !(mod.local && localMods.some((item) => item.id === mod.id)) &&
                   !permitted.some(
                     (item) =>
@@ -421,8 +428,6 @@
       trust.length > 0 ||
       wantedPlatforms.length > 0,
   );
-  // Only a deliberate choice on the card can add a preview, even when there's no stable release.
-  const canAutoSelect = (mod: KnownMod) => mod.yanked === undefined && !isPreview(mod);
   // a legacy or incompatible mod starts out migrating to its marketplace release
   const preselected = new Set<string>();
   $effect(() => {
@@ -460,10 +465,13 @@
     isSelected: boolean,
   ): "migrate" | "remove" | "unlisted" | "incompatible" | undefined {
     const id = item.mod.id;
-    if (removed.includes(id)) return "remove";
+    if (removed.includes(id)) {
+      if (item.kind === "remote" && available.some((other) => other.kind === "installed" && other.mod.id === id)) return;
+      return "remove";
+    }
     if (item.kind === "installed" && item.mod.incompatible) return "incompatible";
-    if (legacyIds.has(id))
-      return !isSelected ? "remove" : item.kind === "installed" ? "unlisted" : "migrate";
+    if (!isSelected) return;
+    if (legacyIds.has(id)) return item.kind === "installed" ? "unlisted" : "migrate";
     return undefined;
   }
   function itemSelected(item: ListedMod): boolean {
