@@ -31,6 +31,11 @@ Newest first.
 - The RC Motion 3's joystick pushed left on the home screen opens the console, like the goggles'.
 - Behind a popup or a hidden GUI, the RC Motion 3's buttons and trigger are kept from DJI's UI.
 
+### Marketplace
+
+- The web app shows mod previews only on the development site. Recommendations and Select all
+  skip previews, and the review screen flags any preview you choose.
+
 ### Tooling
 
 - `tg dev check`: static N3 (and G3) compatibility checker for mods — manifest platform/SDK
