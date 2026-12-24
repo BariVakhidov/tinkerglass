@@ -249,6 +249,11 @@ export function sdkCompatible(release: string, app: string = device.sdk): boolea
   return r[1] !== a[1] ? r[1] < a[1] : r[2] <= a[2];
 }
 
+/** The host reads the archive and the selected bundle loads it. With older proxies only the archive has the SDK. */
+export function canLoadBuild(buildSdk: string | undefined, sdk = device.sdk): boolean {
+  return buildSdk === undefined || sdkCompatible(buildSdk) && (sdk === device.sdk || sdkCompatible(buildSdk, sdk));
+}
+
 /** A release this host cannot load: built with an incompatible SDK, or a release.json or manifest that this host's
  *  schemas reject (an older or newer format). */
 export class IncompatibleModError extends Error {}
