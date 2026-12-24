@@ -33,8 +33,9 @@ Newest first.
 
 ### Marketplace
 
-- The web app shows mod previews only on the development site. Recommendations and Select all
-  skip previews, and the review screen flags any preview you choose.
+- The web app shows mod previews only on the development site. Recommendations, migrations
+  and Select all skip previews. If only a preview is available, you can still remove the
+  installed mod. The review screen flags any preview you choose.
 
 ### Tooling
 

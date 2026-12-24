@@ -2,7 +2,7 @@
 // the browser test of the catalog's repository dropdown. ?scenario=local: as installed, with a local checkout of alpha.
 // ?scenario=installed: alpha is installed from repository A at
 // a release the marketplace lists; ?scenario=unlisted: from A at a release it no longer lists. Repositories A and
-// B both list alpha 1.0.0. The previews scenario starts with no mods installed.
+// B both list alpha 1.0.0. The legacy scenario adds installed mods to the previews catalog.
 import { mount } from "svelte";
 import { validateManifest } from "../../../core/src/mod/manifest.ts";
 import MarketplaceInstall from "../../src/lib/components/MarketplaceInstall.svelte";
@@ -29,7 +29,7 @@ function previewRepos() {
     { url: "https://github.com/tinkerglass-org/tinkerglass-mod-sounds", releases: [preview("sounds")] }];
 }
 const scenario = new URLSearchParams(location.search).get("scenario");
-const repos = scenario === "previews" ? previewRepos() : [repo(A, digest("a")), repo(B, digest("b"))];
+const repos = scenario === "previews" || scenario === "legacy" ? previewRepos() : [repo(A, digest("a")), repo(B, digest("b"))];
 const json = (value: unknown) => Response.json(value);
 globalThis.fetch = async (input) => {
   const url = new URL(String(input));
@@ -48,7 +48,7 @@ if (scenario === "local") {
 app.status.installed = scenario !== "previews";
 app.snapshot = !app.status.installed ? null : {
   dir: "/data/tinkerglass", version: "1.0.0",
-  mods: [{
+  mods: scenario === "legacy" ? ["alpha", "sounds"].map((id) => ({ id, version: "0.9.0", release: null })) : [{
     id: "alpha", version: listed ? "1.0.0" : "0.9.0",
     release: {
       identity: { schema: 1, source: A, tag: listed ? "v1.0.0" : "v0.9.0", releaseId: 1, assetId: 1, sha256: digest(listed ? "a" : "c") },

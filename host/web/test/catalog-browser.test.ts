@@ -200,6 +200,34 @@ for (const site of ["official", "preview", "dev"] as const) {
   });
 }
 
+test("a legacy mod with only a preview can be removed without selecting the preview", { skip: !chrome && "needs Chrome or Chromium (CHROME)", timeout: 120000 }, async () => {
+  await withCatalog("legacy", async (page) => {
+    const installed = `document.querySelector('li[data-card="installed%3Asounds"]')`;
+    const remote = `document.querySelector('li[data-card="remote%3Asounds"]')`;
+    const stable = "https://github.com/tinkerglass-org/tinkerglass-mod-analog@v1.0.0";
+    const prerelease = "https://github.com/tinkerglass-org/tinkerglass-mod-sounds@v2.0.0-pr.42";
+    await page.until("the stable migration", `${CARD}?.querySelector('input[type="checkbox"]')?.checked`);
+    assert.equal(await page.eval(`${remote}.querySelector('input[type="checkbox"]').checked`), false);
+    assert.doesNotMatch(await page.eval<string>(`${remote}.innerText`), /Will be removed/);
+    assert.equal(await page.eval(`${installed}?.querySelector('input[type="checkbox"]')?.checked`), true);
+    assert.match(await page.eval<string>(`${installed}.querySelector('input').getAttribute("aria-label")`), /installed/i);
+    assert.deepEqual(await preview(page), { selections: [stable], remove: [], local: [] });
+
+    await page.eval(`${installed}.querySelector('input[type="checkbox"]').click()`);
+    assert.match(await page.eval<string>(`${installed}.innerText`), /Will be removed/);
+    assert.doesNotMatch(await page.eval<string>(`${remote}.innerText`), /Will be removed/);
+    assert.deepEqual(await preview(page), { selections: [stable], remove: ["sounds"], local: [] });
+
+    await page.eval(`${remote}.querySelector('input[type="checkbox"]').click()`);
+    assert.equal(await page.eval(`!!${installed}`), false);
+    assert.deepEqual(await preview(page), { selections: [stable, prerelease], remove: [], local: [] });
+
+    await page.eval(`${remote}.querySelector('input[type="checkbox"]').click()`);
+    assert.equal(await page.eval(`${installed}?.querySelector('input[type="checkbox"]')?.checked`), false);
+    assert.deepEqual(await preview(page), { selections: [stable], remove: ["sounds"], local: [] });
+  }, "dev");
+});
+
 test("cancelling a replacement shows the installed repository again; removing the install keeps the remembered one", { skip: !chrome && "needs Chrome or Chromium (CHROME)", timeout: 120000 }, async () => {
   await withCatalog("installed", async (page) => {
     await page.until("the alpha card", `${CARD}?.querySelector('select[name="repository"]')`);
