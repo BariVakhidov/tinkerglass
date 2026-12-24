@@ -734,6 +734,39 @@ test("the proxy keeps the build SDK of each variant across restarts", async () =
   } finally { await h.done(); }
 });
 
+test("blob repair recovers the build SDK without blocking downloads if it cannot be read", async () => {
+  const { meta, files } = await readModRelease(await archive("1.0.0"), "v1.0.0", "proxy");
+  const key = "github.com/owner/any-name";
+  const path = `${REPO}/-/releases/v1.0.0/mods/alpha/variants`;
+  for (const [sdk, expected] of [["1.10.0", "1.10.0"], ["invalid", undefined]] as const) {
+    const zip = writeModRelease({ ...meta, sdk }, files);
+    const digest = await sha256Hex(zip);
+    const h = await harness({ "owner/any-name": [{ tag: "v1.0.0", id: 1, assetId: 11, zip }] });
+    try {
+      await h.proxy.close();
+      const store = new Store(h.dir);
+      try {
+        store.addModRelease({ key, host: "github.com", url: `https://${key}` }, [{
+          mod: key, tag: "v1.0.0", mod_id: "alpha", release_id: 1, asset_id: 11,
+          sha256: digest, size: zip.length, manifest: JSON.stringify(meta.manifest),
+        }]);
+      } finally { store.close(); }
+      const reopened = h.open();
+      const get = (url: string) => reopened.handle(new Request(BASE + url));
+      const variant = async () => ((await (await get(path)).json()) as {
+        variants: { sha256: string; buildSdk?: string }[];
+      }).variants[0];
+      try {
+        assert.equal((await variant()).buildSdk, undefined);
+        const response = await get(`${path}/${digest}/archive`);
+        assert.equal(response.status, 200);
+        assert.deepEqual(new Uint8Array(await response.arrayBuffer()), zip);
+        assert.equal((await variant()).buildSdk, expected);
+      } finally { await reopened.close(); }
+    } finally { await h.done(); }
+  }
+});
+
 test("only responses listing variants wait for build SDK recovery on restart", async (t) => {
   const image = new Uint8Array([0x89, 0x50, 0x4e, 0x47]);
   const zip = await archive("1.0.0", "alpha", undefined, [{ path: "screenshots/front.png", bytes: image }]);

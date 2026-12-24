@@ -419,6 +419,7 @@ export function createProxy(options: ProxyOptions = {}): Proxy {
       if (sha256(fresh) !== row.sha256 || fresh.length !== row.size) throw new ProxyError(502, "release changed upstream");
       if (!store.repairBlob(row.sha256, fresh)) throw new ProxyError(404, "mod variant not found");
       repin(ref, fr, pairs);
+      if (!store.hasBuildSdk(row.sha256)) await recoverBuildSdk(row, fresh);
     });
     const repaired = await store.openBlob(row.sha256);
     if (!repaired) throw new Error(`blob ${row.sha256} missing or corrupt after repair`);
@@ -874,21 +875,25 @@ export function createProxy(options: ProxyOptions = {}): Proxy {
     }));
   }
 
-  // Older caches only kept the manifest's SDK range. Recover the actual build from local,
-  // digest-checked archives one at a time, outside the database migration's write lock.
-  const buildSdksReady = pool(store.missingBuildSdks(), async ({ sha256: digest, size }) => {
+  // Older caches only kept the manifest's SDK range. A repair already has the verified bytes.
+  async function recoverBuildSdk({ sha256: digest, size }: Pick<ReleaseRow, "sha256" | "size">, bytes?: Uint8Array) {
     if (!Number.isSafeInteger(size) || size <= 0 || size > config.maxArchiveBytes) return;
     try {
-      const file = await store.openBlob(digest);
-      if (!file) return;
-      try {
-        const bytes = new Uint8Array(size);
-        if ((await file.read(bytes, 0, size, 0)).bytesRead !== size) return;
-        const release = await readModRelease(bytes, undefined, "proxy");
-        store.recordBuildSdk(digest, release.meta.sdk);
-      } finally { await file.close(); }
+      if (!bytes) {
+        const file = await store.openBlob(digest);
+        if (!file) return;
+        try {
+          bytes = new Uint8Array(size);
+          if ((await file.read(bytes, 0, size, 0)).bytesRead !== size) return;
+        } finally { await file.close(); }
+      }
+      const release = await readModRelease(bytes, undefined, "proxy");
+      store.recordBuildSdk(digest, release.meta.sdk);
     } catch (error) { log(`cannot read build SDK for ${digest}: ${error instanceof Error ? error.message : error}`); }
-  }, 1);
+  }
+
+  // Read one archive at a time, outside the database migration's write lock.
+  const buildSdksReady = pool(store.missingBuildSdks(), recoverBuildSdk, 1);
 
   async function refreshOnce(): Promise<void> {
     await pool(store.mods().filter((m) => m.host === GITHUB_HOST), async (m) => {

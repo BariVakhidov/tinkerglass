@@ -146,6 +146,8 @@ On startup the proxy recovers missing build SDKs from verified local archives, o
 Listings and release announcements wait for recovery so they can include `buildSdk`.
 Cached downloads, images, counts, attestations and yanks remain available during recovery.
 If an archive is missing or unreadable, its listing still works without `buildSdk`.
+When a download repairs a missing or corrupt archive, the proxy recovers the SDK from
+the verified bytes. If the SDK is unreadable, the download still succeeds.
 
 ## Releases
 

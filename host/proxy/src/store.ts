@@ -184,6 +184,9 @@ export class Store {
     return this.db.prepare(`SELECT DISTINCT r.sha256, r.size FROM releases r
       LEFT JOIN release_sdks s USING (sha256) WHERE s.sdk IS NULL`).all() as { sha256: string; size: number }[];
   }
+  hasBuildSdk(digest: string): boolean {
+    return !!this.db.prepare("SELECT 1 FROM release_sdks WHERE sha256 = ?").get(digest);
+  }
   recordBuildSdk(digest: string, sdk: string) {
     // Another proxy process can drop the last copy while we read an old archive.
     this.db.prepare(`INSERT OR IGNORE INTO release_sdks (sha256, sdk)
