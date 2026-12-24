@@ -83,6 +83,13 @@
     <div><span class="eyebrow">Review</span><h3>What changes</h3></div>
     <span class="small muted mono">{prepared.plan.dir}</span>
   </div>
+  {#if warnings.previews.length}
+    <div class="note warn" role="alert">
+      <Icon name="alert" />
+      <strong>Preview releases</strong>
+      <span>{warnings.previews.join(", ")} {warnings.previews.length === 1 ? "is a prerelease" : "are prereleases"} and may be unstable.</span>
+    </div>
+  {/if}
   {#if warnings.experimental.length}
     <div class="note warn" role="alert">
       <Icon name="alert" />

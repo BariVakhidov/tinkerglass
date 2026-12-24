@@ -2,7 +2,7 @@
   import { onMount, tick, untrack } from "svelte";
   import { resolve } from "$app/paths";
   import { app } from "#web/app.svelte.ts";
-  import { PREVIEW_PR } from "#web/site.ts";
+  import { IS_DEV, PREVIEW_PR } from "#web/site.ts";
   import { device, KNOWN_PLATFORMS, platformName, targetPlatform } from "#core/contract.ts";
   import type { Manifest, ModMaturity } from "#core/mod/manifest.ts";
   import { installedFrom, type InstalledMod } from "#core/mod/installed.ts";
@@ -23,6 +23,7 @@
     fitsPlatforms,
     hasLocalUpdate,
     isInstalledRelease,
+    isPreview,
     isSameLocalBuild,
     localChange,
     localChangeText,
@@ -420,6 +421,8 @@
       trust.length > 0 ||
       wantedPlatforms.length > 0,
   );
+  // Only a deliberate choice on the card can add a preview, even when there's no stable release.
+  const canAutoSelect = (mod: KnownMod) => mod.yanked === undefined && !isPreview(mod);
   // a legacy or incompatible mod starts out migrating to its marketplace release
   const preselected = new Set<string>();
   $effect(() => {
@@ -427,7 +430,7 @@
     for (const item of available) {
       if (
         item.kind !== "remote" ||
-        item.mod.yanked !== undefined ||
+        !canAutoSelect(item.mod) ||
         !legacyIds.has(item.mod.id) ||
         preselected.has(item.mod.id)
       )
@@ -448,7 +451,7 @@
       )
         continue;
       recommendedDone.add(modSelectionKey(item.mod));
-      if (item.mod.yanked === undefined && !untrack(() => itemSelected(item)))
+      if (canAutoSelect(item.mod) && !untrack(() => itemSelected(item)))
         untrack(() => onselect(item.mod, false));
     }
   });
@@ -495,9 +498,7 @@
       if (
         !handler ||
         ids.has(item.mod.id) ||
-        (item.kind === "remote" &&
-          item.mod.yanked !== undefined &&
-          !itemSelected(item))
+        (item.kind === "remote" && !canAutoSelect(item.mod) && !itemSelected(item))
       )
         return false;
       ids.add(item.mod.id);
@@ -532,7 +533,7 @@
     loading = true;
     error = "";
     try {
-      const result = await listKnownMods();
+      const result = await listKnownMods({ showPrereleases: IS_DEV });
       if (current === loadRevision) mods = result;
     } catch (e) {
       if (current === loadRevision)
