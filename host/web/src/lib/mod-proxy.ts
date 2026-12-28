@@ -134,7 +134,12 @@ export async function addBrowserRepository(
   const proxy = proxyUrl();
   const tag = await marketplaceRequest(() => announceProxiedMod(proxy, source));
   const mods = await marketplaceRequest(() => listMods(proxy, true, source));
-  const releaseMods = mods.filter((item) => item.source.url === source.url && item.tag === tag && !isPreview(item));
+  const announced = mods.filter((item) => item.source.url === source.url && item.tag === tag);
+  const releaseMods = announced.filter((item) => !isPreview(item));
+  if (announced.length && !releaseMods.length) {
+    const versions = [...new Set(announced.map((item) => item.version))].join(", ");
+    throw new Error(`This release contains only previews (${versions}). Choose one on the development site or use a stable release.`);
+  }
   const compatible = releaseMods.filter((mod) => mod.yanked === undefined &&
     compatibleManifest(mod.manifest, platform, firmware, false, sdk));
   if (!compatible.length) {

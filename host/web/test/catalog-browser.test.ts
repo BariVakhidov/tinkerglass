@@ -156,9 +156,12 @@ const card = (page: Page) => page.eval<Card>(`(() => {
     checked: li?.querySelector('input[type="checkbox"]')?.checked, selected: document.querySelector(".chip.accent")?.textContent.trim().replace(/\\s+/g, " ") ?? "",
     text: li?.innerText ?? "" };
 })()`);
-const chooseRepository = async (page: Page, url: string) => {
+const changeRepository = async (page: Page, url: string) => {
   await page.eval(`(() => { const select = ${CARD}.querySelector('select[name="repository"]');
     select.value = ${JSON.stringify(url)}; select.dispatchEvent(new Event("change", { bubbles: true })); })()`);
+};
+const chooseRepository = async (page: Page, url: string) => {
+  await changeRepository(page, url);
   // with a local build selected the title links to that build
   await page.until(`${url} shown`, `["/mod/local/", "/mod/" + ${JSON.stringify(url.replace("https://", ""))}]
     .some((path) => ${CARD}.querySelector('h3 a').getAttribute("href").startsWith(path))`);
@@ -203,7 +206,7 @@ for (const site of ["official", "preview", "dev"] as const) {
   });
 }
 
-test("migration and Select all use a stable fork but keep an explicit preview choice", { skip: !chrome && "needs Chrome or Chromium (CHROME)", timeout: 120000 }, async () => {
+test("migration and Select all use a stable fork until a preview switch is confirmed", { skip: !chrome && "needs Chrome or Chromium (CHROME)", timeout: 120000 }, async () => {
   await withCatalog("mixed", async (page) => {
     const org = "https://github.com/tinkerglass-org/tinkerglass-mod-analog";
     await page.until("both repositories", `${CARD}?.querySelector('select[name="repository"]')`);
@@ -212,7 +215,17 @@ test("migration and Select all use a stable fork but keep an explicit preview ch
     await toggle(page);
     await page.eval(`[...document.querySelectorAll("button")].find((button) => button.textContent.trim() === "Select all").click()`);
     assert.deepEqual((await preview(page)).selections, [`${B}@v1.0.0`]);
-    await chooseRepository(page, org);
+    await changeRepository(page, org);
+    assert.equal((await card(page)).repository, B);
+    const dialog = `document.querySelector("dialog[open]")`;
+    assert.match(await page.eval<string>(`${dialog}.innerText`), /v2\.0\.0-pr\.42/);
+    assert.equal(await page.eval(`document.activeElement === ${dialog}.querySelector('button[value="cancel"]')`), true);
+    await page.eval(`${dialog}.querySelector('button[value="cancel"]').click()`);
+    await page.until("the stable fork restored", `${CARD}.querySelector('select[name="repository"]').value === ${JSON.stringify(B)}`);
+    assert.deepEqual(await preview(page), { selections: [`${B}@v1.0.0`], remove: [], local: [] });
+    await changeRepository(page, org);
+    await page.eval(`${dialog}.querySelector('button[value="preview"]').click()`);
+    await page.until("the confirmed preview", `${CARD}.querySelector('h3 a').href.includes("/v2.0.0-pr.42?")`);
     assert.equal((await card(page)).checked, true);
     assert.deepEqual((await preview(page)).selections, [`${org}@v2.0.0-pr.42`]);
   }, "dev");

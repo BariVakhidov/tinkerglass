@@ -415,6 +415,11 @@ test("mod details resolve the exact source, checkout, or installed version", asy
   const oldDetails = await loadModDetails({ kind: "remote", source: source.url, tag: "v1.0.0" }, deps);
   assert.equal(oldDetails.manifest.version, "1.0.0");
   assert.deepEqual(oldDetails.versions?.map(({ tag }) => tag), ["v2.0.0", "v1.0.0"]);
+  const flagged = await loadModDetails({ kind: "remote", source: source.url, tag: mod.tag }, {
+    ...deps, listKnownMods: async () => [{ ...mod, prerelease: true }, older],
+  });
+  assert.deepEqual(versionOptions(flagged.versions!, () => false).map((o) => o.label),
+    ["v1.0.0 (latest)", "v2.0.0 (preview)"]);
   const otherDetails = await loadModDetails({ kind: "remote", source: source.url, tag: "v3.0.0" }, deps);
   assert.equal(otherDetails.manifest.version, "3.0.0");
   assert.deepEqual(otherDetails.versions?.map(({ tag }) => tag), ["v2.0.0", "v1.0.0"]);

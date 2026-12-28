@@ -97,6 +97,7 @@
   let variants = $state<Record<string, string>>({});
   // the repository a card shows for a mod ID that more than one repository lists
   let repositories = $state<Record<string, string>>({});
+  let previewSwitch = $state.raw<KnownMod>();
   let loading = $state(true);
   // the list stays as it is while a reload runs, and stays hidden until the first load is done
   let loaded = $state(false);
@@ -424,7 +425,14 @@
     if (!mod) return;
     keepFocus(item, "repository");
     const moves = itemSelected(item) && !localActive(id);
-    repositories = { ...repositories, [id]: url };
+    if (moves && isPreview(mod)) {
+      previewSwitch = mod;
+      return;
+    }
+    switchRepository(mod, moves);
+  }
+  function switchRepository(mod: KnownMod, moves: boolean) {
+    repositories = { ...repositories, [mod.id]: mod.source.url };
     if (moves) onselect?.(mod, false);
   }
   const filtered = $derived(
@@ -843,7 +851,7 @@
           ? INSTALLED_LOCAL_VERSION
           : modVariantKey(item.mod)}
       repositories={repositoryOptions(releases, item.mod.id)}
-      repository={item.mod.source.url}
+      repository={previewSwitch?.id === item.mod.id ? previewSwitch.source.url : item.mod.source.url}
       onrepository={(url) => chooseRepository(item, url)}
       onversion={(variant) => {
         keepFocus(item, "version");
@@ -954,8 +962,30 @@
   </ul>
 {/if}
 {#if details}<ModDetailDialog target={details} onclose={() => { details = null; }} />{/if}
+{#if previewSwitch}
+  <dialog class="card" aria-labelledby="preview-title" aria-describedby="preview-description"
+    {@attach (dialog) => dialog.showModal()}
+    onclose={(event) => {
+      const mod = previewSwitch;
+      previewSwitch = undefined;
+      if (event.currentTarget.returnValue === "preview" && !disabled && mod && releases.includes(mod)) {
+        keepFocus({ kind: "remote", mod }, "repository");
+        switchRepository(mod, true);
+      }
+    }}>
+    <h2 id="preview-title">Switch to a preview?</h2>
+    <p id="preview-description">This replaces your selection for {previewSwitch.name} with the preview
+      <strong>{previewSwitch.tag}</strong> from {previewSwitch.source.owner}/{previewSwitch.source.repo}.</p>
+    <form method="dialog" class="row">
+      <button value="cancel">Cancel</button>
+      <button value="preview" class="primary" disabled={disabled || !releases.includes(previewSwitch)}>Use preview</button>
+    </form>
+  </dialog>
+{/if}
 
 <style>
+  dialog { margin: auto; width: min(460px, calc(100% - 32px)); color: inherit; overflow-wrap: anywhere; }
+  dialog::backdrop { background: color-mix(in srgb, var(--bg) 60%, rgb(0 0 0 / 0.35)); backdrop-filter: blur(3px); }
   .catalog-controls {
     display: grid;
     /* one row however many filters are shown */
