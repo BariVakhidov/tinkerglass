@@ -168,9 +168,14 @@ For a development proxy, set `{"allowPrereleases": true}` and announce an explic
 use `1.2.3-pr.42` in each archive's manifest. Use a new tag for each changed build. The proxy pins the
 archives on first fetch just as it does for stable releases.
 
-Every client of that proxy can see prereleases in `GET /repos`. The `/-/latest` response and Discord
-announcements always exclude them. Turning the option off hides cached prereleases and rejects requests
-for their tags without deleting the archives.
+Every client of that proxy can see prereleases in `GET /repos`. Use a dedicated development proxy until
+the clients can select previews explicitly and their planners can install them. The `/-/latest` response
+and Discord announcements always exclude prereleases.
+
+Replace or remove installed previews before turning the option off. A planner that needs to fetch
+the pinned tag again cannot keep that mod once the proxy hides the release and rejects its tag.
+The archives stay on disk. Purge the CDN's cached listings and archives if the change must take
+effect immediately.
 
 ## Storage and caching
 
