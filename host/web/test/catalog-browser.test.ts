@@ -203,6 +203,21 @@ for (const site of ["official", "preview", "dev"] as const) {
   });
 }
 
+test("migration and Select all use a stable fork but keep an explicit preview choice", { skip: !chrome && "needs Chrome or Chromium (CHROME)", timeout: 120000 }, async () => {
+  await withCatalog("mixed", async (page) => {
+    const org = "https://github.com/tinkerglass-org/tinkerglass-mod-analog";
+    await page.until("both repositories", `${CARD}?.querySelector('select[name="repository"]')`);
+    assert.equal((await card(page)).repository, B);
+    assert.deepEqual((await preview(page)).selections, [`${B}@v1.0.0`]);
+    await toggle(page);
+    await page.eval(`[...document.querySelectorAll("button")].find((button) => button.textContent.trim() === "Select all").click()`);
+    assert.deepEqual((await preview(page)).selections, [`${B}@v1.0.0`]);
+    await chooseRepository(page, org);
+    assert.equal((await card(page)).checked, true);
+    assert.deepEqual((await preview(page)).selections, [`${org}@v2.0.0-pr.42`]);
+  }, "dev");
+});
+
 test("a legacy mod with only a preview can be removed without selecting the preview", { skip: !chrome && "needs Chrome or Chromium (CHROME)", timeout: 120000 }, async () => {
   await withCatalog("legacy", async (page) => {
     const installed = `document.querySelector('li[data-card="installed%3Asounds"]')`;

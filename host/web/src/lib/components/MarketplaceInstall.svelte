@@ -349,6 +349,7 @@
       {/if}
       <ModReview
         prepared={preview.prepared}
+        selections={selectedMods}
         localIds={selectedLocal}
         trustedIds={preview.trustedIds}
         currentVersion={preview.snapshot?.version ?? null}

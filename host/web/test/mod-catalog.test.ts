@@ -467,6 +467,11 @@ test("review warns for unverified releases and local archives, not verified rele
   const to = { version, identity: { ...identity, tag: `v${version}` }, capabilities: [], panel: false };
   const changes = [{ id: "beta", action: "update" as const, from: null, to }];
   assert.deepEqual(reviewWarnings({ ...prepared, changes }, ["beta"]).previews, ["beta"]);
+  const flagged = { id: "beta", source: modSource(identity.source), tag: identity.tag, sha256: identity.sha256, prerelease: true };
+  const update = { ...prepared, changes: [{ ...changes[0], to: { ...to, version: "1.0.0", identity } }] };
+  assert.deepEqual(reviewWarnings(update, ["beta"], [flagged]).previews, ["beta"], "a preview can have a stable version");
+  assert.deepEqual(reviewWarnings(update, [], [{ ...flagged, sha256: "c".repeat(64) }]).previews, [], "another archive");
+  assert.deepEqual(reviewWarnings(prepared, [], [flagged]).previews, [], "a kept preview");
 });
 
 test("the plan says what happens to tinkerglass itself", () => {

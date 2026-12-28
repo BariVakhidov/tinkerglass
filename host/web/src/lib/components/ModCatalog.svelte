@@ -287,7 +287,13 @@
   const canAutoSelect = (mod: KnownMod) => mod.yanked === undefined && !isPreview(mod);
   const available = $derived.by<ListedMod[]>(() => {
     if (!loaded) return [];
-    const remote = mergeRepositories(releases, shownRepository);
+    // Prefer a stable fork to an implicit preview, while keeping installed and explicitly chosen builds visible.
+    const stable = new Set(releases.filter(canAutoSelect).map((mod) => mod.id));
+    const remote = mergeRepositories(releases.filter((mod) => {
+      if (!stable.has(mod.id) || canAutoSelect(mod)) return true;
+      const key = modSelectionKey(mod);
+      return selected.includes(key) || key in installedVariants || key in variants || repositories[mod.id] === mod.source.url;
+    }), shownRepository);
     // An unchecked preview cannot stand in for the installed mod's removal checkbox.
     function hasReplacement(id: string) {
       const release = remote.find((item) => item.id === id);
