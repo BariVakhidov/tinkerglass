@@ -139,9 +139,10 @@ export function createProxy(options: ProxyOptions = {}): Proxy {
     return promise;
   }
 
-  function checkTag(tag: string): string {
+  function checkTag(tag: string, { cacheDelete = false } = {}): string {
     const kind = releaseTagKind(tag);
-    if (!kind || (kind === "prerelease" && !config.allowPrereleases)) throw new ProxyError(400, "invalid release tag");
+    if (!kind || (kind === "prerelease" && !config.allowPrereleases && !cacheDelete))
+      throw new ProxyError(400, "invalid release tag");
     return tag;
   }
 
@@ -605,7 +606,7 @@ export function createProxy(options: ProxyOptions = {}): Proxy {
         if (request.method === "DELETE") {
           if (adminPublicKey === undefined) throw new ProxyError(404, "admin operations are disabled");
           if (!bearer(request, CACHE_DELETE_SCOPE)) throw new ProxyError(401, "invalid admin token");
-          const tag = checkTag(tail[1]);
+          const tag = checkTag(tail[1], { cacheDelete: true });
           const ref = makeRef(host, rest.slice(0, dash));
           if (!store.deleteRelease(ref.key, tag)) throw new ProxyError(404, "release not found");
           return deletedResponse();
@@ -619,7 +620,7 @@ export function createProxy(options: ProxyOptions = {}): Proxy {
       }
       if (tail.length === 4 && tail[0] === "releases" && tail[2] === "mods") {
         allow(request, ["DELETE"]);
-        const tag = checkTag(tail[1]);
+        const tag = checkTag(tail[1], { cacheDelete: true });
         if (!MOD_ID.test(tail[3])) throw new ProxyError(400, "invalid mod id");
         const ref = makeRef(host, rest.slice(0, dash));
         if (adminPublicKey === undefined) throw new ProxyError(404, "admin operations are disabled");
@@ -629,7 +630,7 @@ export function createProxy(options: ProxyOptions = {}): Proxy {
       }
       if (tail.length === 6 && tail[0] === "releases" && tail[2] === "mods" && tail[4] === "variants") {
         allow(request, ["DELETE"]);
-        const tag = checkTag(tail[1]);
+        const tag = checkTag(tail[1], { cacheDelete: true });
         if (!MOD_ID.test(tail[3]) || !DIGEST.test(tail[5]))
           throw new ProxyError(400, "invalid mod id or digest");
         const ref = makeRef(host, rest.slice(0, dash));
@@ -706,7 +707,7 @@ export function createProxy(options: ProxyOptions = {}): Proxy {
 
   async function attestationRoute(request: Request, ref: Ref, tag: string, modId: string, digest: string): Promise<Response> {
     allow(request, ["GET", "POST", "DELETE"]);
-    checkTag(tag);
+    checkTag(tag, { cacheDelete: request.method === "DELETE" });
     if (!MOD_ID.test(modId) || !DIGEST.test(digest)) throw new ProxyError(400, "invalid mod id or digest");
     // Anyone may upload bundles that verify against the Sigstore public-good root for this digest;
     // an admin token also allows bundles this proxy cannot verify (other Sigstore instances).

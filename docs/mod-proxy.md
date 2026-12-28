@@ -174,8 +174,9 @@ and Discord announcements always exclude prereleases.
 
 Replace or remove installed previews before turning the option off. A planner that needs to fetch
 the pinned tag again cannot keep that mod once the proxy hides the release and rejects its tag.
-The archives stay on disk. Purge the CDN's cached listings and archives if the change must take
-effect immediately.
+The archives stay on disk. With a `cache:delete` token you can still delete a hidden prerelease,
+mod, variant or its attestations by tag. Purge the CDN's cached listings and archives if the
+change must take effect immediately.
 
 ## Storage and caching
 

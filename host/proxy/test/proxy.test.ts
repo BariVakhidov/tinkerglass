@@ -348,6 +348,46 @@ test("prerelease variants survive restart but stay out of latest and stable-only
   } finally { await h.done(); }
 });
 
+test("admins can delete cached prereleases after previews are disabled", async () => {
+  const version = "2.0.0-pr.42";
+  const zip = await archive(version);
+  const tag = `v${version}`;
+  const h = await harness({ "owner/any-name": [
+    { tag: "v1.0.0", id: 1, assetId: 11, zip: await archive("1.0.0") },
+    { tag, id: 2, assetId: 12, zip, prerelease: true, variants: [
+      { assetId: 12, name: "tinkerglass-mod-alpha.zip", zip },
+      { assetId: 13, name: "tinkerglass-mod-beta.zip", zip: await archive(version, "beta") },
+      { assetId: 14, name: "tinkerglass-mod-gamma.zip", zip: await archive(version, "gamma") },
+    ] },
+  ] }, { config: { allowPrereleases: true } });
+  const release = `${REPO}/-/releases/${tag}`;
+  const variant = `${release}/mods/alpha/variants/${await sha256Hex(zip)}`;
+  try {
+    for (const path of [`${REPO}/-/releases/v1.0.0`, release])
+      assert.equal((await h.call(path, { method: "POST" })).status, 200);
+    await h.proxy.close();
+    h.gh.state.down = true;
+    const stable = h.open({ config: { adminPublicKey: ADMIN_PUBLIC_KEY } });
+    const call = (path: string, method: string, token = DELETE_TOKEN) =>
+      stable.handle(new Request(BASE + path, { method, headers: { authorization: `Bearer ${token}` } }));
+    try {
+      assert.equal((await call(release, "POST")).status, 400);
+      assert.equal((await call(`${variant}/archive`, "GET")).status, 400);
+      assert.equal((await call(`${variant}/attestations`, "GET")).status, 400);
+      assert.equal((await call(`${REPO}/-/releases/v2.0.0-pr.01`, "DELETE")).status, 400);
+      for (const path of [`${variant}/attestations`, variant, `${release}/mods/beta`, release]) {
+        assert.equal((await call(path, "DELETE", ADMIN_TOKEN)).status, 401, path);
+        assert.equal((await call(path, "DELETE")).status, 204, path);
+      }
+    } finally { await stable.close(); }
+    const reopened = h.open();
+    try {
+      const repo = await (await reopened.handle(new Request(BASE + REPO))).json() as { releases: { tag: string }[] };
+      assert.deepEqual(repo.releases.map((r) => r.tag), ["v1.0.0"]);
+    } finally { await reopened.close(); }
+  } finally { await h.done(); }
+});
+
 test("a prerelease fetched by archive stays pinned and blob repair rechecks GitHub", async () => {
   const tag = "1.2.3-rc.1+build-2";
   const zip = await archive(tag);
