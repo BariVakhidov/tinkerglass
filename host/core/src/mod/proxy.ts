@@ -5,8 +5,8 @@ import { verifyModReleaseIdentity } from "./identity.ts";
 import { parseAttestationBundle, type SigstoreBundle } from "./attestation.ts";
 import { assessTrust, isTrusted, NO_TRUST, untrustedError, UntrustedModError, type AttestationSummary, type ModTrust } from "./trust.ts";
 import { modSource, sameModSource, type ModSource } from "./source.ts";
-import { canLoadBuild, IncompatibleModError, sdkCompatible } from "./release.ts";
-import { satisfies, valid } from "semver";
+import { canLoadBuild, IncompatibleModError, sdkCompatible, validBuildSdk } from "./release.ts";
+import { satisfies } from "semver";
 
 export interface KnownMod {
   source: ModSource;
@@ -65,7 +65,7 @@ const isSummary = (value: unknown): boolean => record(value) && typeof value.typ
 
 function listedBuildSdk(value: unknown): string | undefined {
   if (value === undefined) return;
-  if (typeof value !== "string" || !valid(value)) throw new Error("invalid mod proxy variant listing");
+  if (typeof value !== "string" || !validBuildSdk(value)) throw new Error("invalid mod proxy variant listing");
   return value;
 }
 
@@ -189,8 +189,8 @@ export async function listKnownMods(proxy: string, allReleases = false, only?: M
           return [{
             id, source, tag, sha256: variant.sha256, manifest, version: manifest.version,
             name: manifest.name, summary: manifest.summary, stars,
-            ...(variant.attestations !== undefined ? { attestations: variant.attestations as AttestationSummary[] } : {}),
             ...(buildSdk !== undefined ? { buildSdk } : {}),
+            ...(variant.attestations !== undefined ? { attestations: variant.attestations as AttestationSummary[] } : {}),
             ...(variant.yanked !== undefined ? { yanked: variant.yanked } : {}),
           }];
         })] as const;

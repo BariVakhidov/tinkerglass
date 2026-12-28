@@ -237,14 +237,20 @@ function unzipBounded(zip: Uint8Array, maxBytes: number): { raw: Record<string, 
   return { raw, names };
 }
 
-/** Whether a release built with SDK `release` loads with this app's SDK `app`: the loader's rule, same
- *  major and no newer than the app (docs/mods.md, "Version compatibility"). The device's sdk_fits takes
- *  exactly three decimal components within INT_MAX and no suffix, so anything semver alone would accept
- *  beyond that (a prerelease, an overflowing component) is refused here rather than at commit. */
+/** The device's sdk_fits accepts exactly three decimal components within INT_MAX and no suffix. */
+function sdkParts(version: string): number[] | undefined {
+  if (!/^\d+\.\d+\.\d+$/.test(version)) return;
+  const parts = version.split(".").map(Number);
+  return parts.every((n) => n <= 0x7fffffff) ? parts : undefined;
+}
+
+/** A proxy can serve a different SDK, but the version must still be readable by the loader. */
+export const validBuildSdk = (sdk: string) => sdkParts(sdk)?.join(".") === sdk;
+
+/** The loader accepts the same major and no newer than the app (docs/mods.md, "Version compatibility"). */
 export function sdkCompatible(release: string, app: string = device.sdk): boolean {
-  const parts = (s: string) => /^\d+\.\d+\.\d+$/.test(s) ? s.split(".").map(Number) : undefined;
-  const r = parts(release), a = parts(app);
-  if (!r || !a || r.some((n) => n > 0x7fffffff) || a.some((n) => n > 0x7fffffff)) return false;
+  const r = sdkParts(release), a = sdkParts(app);
+  if (!r || !a) return false;
   if (r[0] !== a[0]) return false;
   return r[1] !== a[1] ? r[1] < a[1] : r[2] <= a[2];
 }
@@ -273,8 +279,7 @@ export async function readModRelease(
   try { validateReleaseSchema(value); }
   catch (error) { throw incompatible(error); }
   if (target === "proxy") {
-    // The proxy serves hosts on different SDKs. The schema alone allows numbers too large for semver.
-    if (!valid(value.sdk)) throw new IncompatibleModError("release.json: invalid SDK version");
+    if (!validBuildSdk(value.sdk)) throw new IncompatibleModError("release.json: invalid SDK version");
   } else if (!sdkCompatible(value.sdk)) {
     throw new IncompatibleModError(`release.json: SDK ${value.sdk} is not compatible with ${device.sdk} (same major, not newer)`);
   }

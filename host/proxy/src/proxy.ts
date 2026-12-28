@@ -926,7 +926,12 @@ export function createProxy(options: ProxyOptions = {}): Proxy {
         } finally { await file.close(); }
       }
       const release = await readModRelease(bytes, undefined, "proxy");
-      store.recordBuildSdk(digest, release.meta.sdk);
+      // Retry a failed write once without reading or unpacking the archive again.
+      try { store.recordBuildSdk(digest, release.meta.sdk); }
+      catch {
+        await new Promise<void>((resolve) => setImmediate(resolve));
+        store.recordBuildSdk(digest, release.meta.sdk);
+      }
     } catch (error) { log(`cannot read build SDK for ${digest}: ${error instanceof Error ? error.message : error}`); }
   }
 

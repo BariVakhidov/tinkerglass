@@ -801,11 +801,15 @@ test("the proxy keeps the build SDK of each variant across restarts", async () =
   } finally { await h.done(); }
 });
 
-test("blob repair recovers the build SDK without blocking downloads if it cannot be read", async () => {
+test("blob repair recovers the build SDK without blocking downloads if it cannot be read", async (t) => {
   const { meta, files } = await readModRelease(await archive("1.0.0"), "v1.0.0", "proxy");
   const key = "github.com/owner/any-name";
   const path = `${REPO}/-/releases/v1.0.0/mods/alpha/variants`;
-  for (const [sdk, expected] of [["1.10.0", "1.10.0"], ["invalid", undefined]] as const) {
+  for (const { sdk, expected, transient } of [
+    { sdk: "1.10.0", expected: "1.10.0" },
+    { sdk: "invalid", expected: undefined },
+    { sdk: "1.11.0", expected: "1.11.0", transient: true },
+  ]) {
     const zip = writeModRelease({ ...meta, sdk }, files);
     const digest = await sha256Hex(zip);
     const h = await harness({ "owner/any-name": [{ tag: "v1.0.0", id: 1, assetId: 11, zip }] });
@@ -813,10 +817,11 @@ test("blob repair recovers the build SDK without blocking downloads if it cannot
       await h.proxy.close();
       const store = new Store(h.dir);
       try {
-        store.addModRelease({ key, host: "github.com", url: `https://${key}` }, [{
-          mod: key, tag: "v1.0.0", mod_id: "alpha", release_id: 1, asset_id: 11,
+        const row = {
+          mod: key, tag: "v1.0.0", prerelease: 0, mod_id: "alpha", release_id: 1, asset_id: 11,
           sha256: digest, size: zip.length, manifest: JSON.stringify(meta.manifest),
-        }]);
+        };
+        store.addModRelease({ key, host: "github.com", url: `https://${key}` }, [row]);
       } finally { store.close(); }
       const reopened = h.open();
       const get = (url: string) => reopened.handle(new Request(BASE + url));
@@ -825,9 +830,15 @@ test("blob repair recovers the build SDK without blocking downloads if it cannot
       }).variants[0];
       try {
         assert.equal((await variant()).buildSdk, undefined);
+        if (transient) t.mock.method(Store.prototype, "recordBuildSdk", () => { throw new Error("database busy"); }, { times: 1 });
         const response = await get(`${path}/${digest}/archive`);
         assert.equal(response.status, 200);
         assert.deepEqual(new Uint8Array(await response.arrayBuffer()), zip);
+        if (transient) {
+          h.gh.state.down = true;
+          const cached = await get(`${path}/${digest}/archive`);
+          assert.deepEqual(new Uint8Array(await cached.arrayBuffer()), zip);
+        }
         assert.equal((await variant()).buildSdk, expected);
       } finally { await reopened.close(); }
     } finally { await h.done(); }
@@ -846,9 +857,10 @@ test("only responses listing variants wait for build SDK recovery on restart", a
   try {
     const announced = await h.call(release, { method: "POST" });
     assert.equal(announced.status, 200);
-    const repo = await announced.json() as { releases: { mods: { alpha: { buildSdk: string }[] } }[] };
+    const repo = await announced.json() as { releases: { mods: { alpha: { buildSdk: string; downloads: number }[] } }[] };
     const { mods } = repo.releases[0];
     assert.equal(mods.alpha[0].buildSdk, "1.0.0");
+    assert.equal(mods.alpha[0].downloads, 0);
     await h.proxy.close();
     const db = new DatabaseSync(join(h.dir, "db.sqlite"));
     try { db.exec("DELETE FROM release_sdks"); } finally { db.close(); }
@@ -887,6 +899,8 @@ test("only responses listing variants wait for build SDK recovery on restart", a
       assert.equal((await duringRecovery(yankRoute(digest), { method: "POST", headers })).status, 200);
       assert.equal((await duringRecovery(`${variant}/archive`)).status, 410);
       assert.equal((await duringRecovery(yankRoute(digest), { method: "DELETE", headers })).status, 204);
+      // The resumed listings include the successful GET during recovery.
+      mods.alpha[0].downloads = 1;
       resume.resolve();
       for (const [response, expected] of listings) assert.deepEqual(await (await response).json(), expected);
       assert.equal((await head).status, 200);
@@ -902,6 +916,8 @@ test("the proxy still checks SDK syntax, manifest ranges and file hashes", async
   const corrupt = new Map([[meta.files[0].path, new Uint8Array(meta.files[0].size)]]);
   for (const [zip, problem] of [
     [writeModRelease({ ...meta, sdk: "1.2" }, files), /\/sdk/],
+    [writeModRelease({ ...meta, sdk: "1.0.2147483648" }, files), /SDK/],
+    [writeModRelease({ ...meta, sdk: "1.0.0-rc.1" }, files), /SDK/],
     [writeModRelease({ ...meta, sdk: "9007199254740992.0.0" }, files), /SDK/],
     [writeModRelease({ ...other, manifest: { ...meta.manifest, sdk: "not a range" } }, files), /SemVer range/],
     [writeModRelease(other, corrupt), /hash mismatch/],

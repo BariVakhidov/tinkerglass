@@ -99,8 +99,10 @@ test("proxy catalog flattens repository releases and variants, with cache-only s
     assert.deepEqual(latest.map(({ id, tag }) => [id, tag]), [["beta", "v1.2.0"], ["alpha", "v1.0.0"]]);
     const all = await listKnownMods("https://proxy.example", true);
     assert.deepEqual(all.filter((m) => m.id === "alpha").map((m) => m.buildSdk), ["999.0.0", undefined]);
-    mockListing(listing(manifest, 10, "^1.0.0"));
-    await assert.rejects(listKnownMods("https://proxy.example"), /invalid mod proxy variant listing/);
+    for (const sdk of ["^1.0.0", "1.0.0-rc.1", "1.0.2147483648"]) {
+      mockListing(listing(manifest, 10, sdk));
+      await assert.rejects(listKnownMods("https://proxy.example"), /invalid mod proxy variant listing/);
+    }
     mockListing(listing({ ...manifest, authors: [{ name: "Ada", github: "https://github.com/ada" }], maturity: "beta" }));
     assert.deepEqual((await listKnownMods("https://proxy.example"))[0].manifest.authors, [{ name: "Ada", github: "https://github.com/ada" }]);
   } finally { globalThis.fetch = original; }

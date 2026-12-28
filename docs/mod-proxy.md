@@ -147,9 +147,13 @@ downloaded archive is always checked again. Older proxies may omit `buildSdk`.
 On startup the proxy recovers missing build SDKs from verified local archives, once per digest.
 Listings and release announcements wait for recovery so they can include `buildSdk`.
 Cached downloads, images, counts, attestations and yanks remain available during recovery.
+Use `GET /repos` to check that the catalog is ready. `GET /health` can respond while recovery is running.
 If an archive is missing or unreadable, its listing still works without `buildSdk`.
 When a download repairs a missing or corrupt archive, the proxy recovers the SDK from
 the verified bytes. If the SDK is unreadable, the download still succeeds.
+
+Monitor response sizes as more SDK variants enter the cache. The app and CLI read up to
+16 MiB for the catalog and 1 MiB for a release's mod list before filtering variants.
 
 ## Releases
 
